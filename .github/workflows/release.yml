@@ -1,0 +1,34 @@
+name: Release
+# Publishes a GitHub release with main.js, manifest.json and styles.css, as the
+# README install step and BRAT expect. The tag is the manifest version (no "v").
+# Run it from Actions → Release → "Run workflow", or push a tag like 0.9.10.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Read and check version
+        run: |
+          v=$(node -p "require('./manifest.json').version")
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "$v" ]; then
+            echo "Tag $GITHUB_REF_NAME != manifest $v"; exit 1
+          fi
+          node -e "const v=require('./versions.json'); if(!v['$v']) { console.error('versions.json lacks $v'); process.exit(1) }"
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: npm run build
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=$(awk -v v="$VERSION" '/^### /{p=($2==v); next} p' CHANGELOG.md)
+          gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" \
+            --notes "${notes:-Release $VERSION}" main.js manifest.json styles.css
