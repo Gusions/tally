@@ -53,8 +53,11 @@ export interface Holding {
   open: boolean;
 }
 
+export interface Sale { date: string; key: string; asset: string; ticker: string; isin: string; shares: number | null; price: number | null; proceeds: number; basis: number | null; gain: number | null; tax: number }
+
 export interface Portfolio {
-  holdings: Holding[];   // open first (largest cost first), then closed
+  holdings: Holding[];
+  sales: Sale[];         // newest first   // open first (largest cost first), then closed
   interest: number;      // cash interest, net
   cashTax: number;       // taxes not tied to one holding (stamp duty, tax optimisation)
   fees: number;
@@ -87,7 +90,7 @@ export function portfolio(all: Tx[], until = ''): Portfolio {
   const tx = all.filter(t => !until || t.date <= until).slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   const keyOf = instrumentKeys(all);
   const H: Record<string, Holding> = {};
-  const P: Portfolio = { holdings: [], interest: 0, cashTax: 0, fees: 0, taxes: 0, realized: 0, income: 0, cost: 0, netIn: 0, qtyKnown: true };
+  const P: Portfolio = { holdings: [], sales: [], interest: 0, cashTax: 0, fees: 0, taxes: 0, realized: 0, income: 0, cost: 0, netIn: 0, qtyKnown: true };
   for (const t of tx) {
     P.fees += t.fee; P.taxes += t.tax;
     if (t.type === 'int' || (isCash(t) && (t.type === 'div'))) { P.interest += t.amount - t.tax; continue; }
@@ -105,8 +108,11 @@ export function portfolio(all: Tx[], until = ''): Portfolio {
       h.sells++;
       const got = t.amount - t.fee; P.netIn -= got;
       const q = t.shares == null ? null : Math.abs(t.shares);
+      const sale: Sale = { date: t.date, key: k, asset: h.asset, ticker: h.ticker, isin: h.isin, shares: q, price: t.price ?? (q ? t.amount / q : null), proceeds: r2(got), basis: null, gain: null, tax: t.tax };
+      P.sales.push(sale);
       if (q == null || h.shares == null || h.shares <= EPS) { h.shares = h.shares == null || q == null ? null : h.shares; continue; }
       const part = Math.min(1, q / h.shares), basis = h.cost * part;
+      sale.basis = r2(basis); sale.gain = r2(got - basis);
       h.realized += got - basis; h.cost -= basis; h.shares -= q;
       if (h.shares <= EPS) { h.shares = 0; h.cost = 0; }
     } else if (t.type === 'split') {
@@ -126,6 +132,7 @@ export function portfolio(all: Tx[], until = ''): Portfolio {
     if (h.shares == null) P.qtyKnown = false;
     return h;
   }).sort((a, b) => (+b.open - +a.open) || b.cost - a.cost || b.bought - a.bought);
+  P.sales.reverse();
   P.realized = r2(P.holdings.reduce((s, h) => s + h.realized, 0));
   P.income = r2(P.interest + P.holdings.reduce((s, h) => s + h.income, 0));
   P.cost = r2(P.holdings.filter(h => h.open).reduce((s, h) => s + h.cost, 0));

@@ -5,6 +5,8 @@
 - Holdings table: shares held, average cost (weighted average, fees included), cost, realised gains and dividends per holding; closed positions on request.
 - New KPIs: invested now, realised gains, interest and dividends, fees and taxes. "Net invested over time" replaces the purchases-only chart.
 - Transactions table with filters by type, holding and date.
+- Market prices: daily closes from Yahoo Finance (ISIN looked up once, Xetra preferred, USD and other currencies converted to EUR), kept in prices.json in the plugin folder. Adds price, market value and unrealised gain per holding, a "Value and net invested over time" chart, and a settings toggle plus manual "ISIN = symbol" overrides.
+- Current allocation card (weight of each holding, by market value) and a Sales table (date, shares, net proceeds, cost basis, result); sales are marked on the charts.
 - Import from Trade Republic: command and button that read the CSV export on the device, skip what the sheet already has (by transaction ID, or date and amount for older rows) and copy the new rows for pasting into the sheet. Transfers, top-ups and migrations are left out; names and IBANs in the export are never kept.
 
 ### 0.9.10

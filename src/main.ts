@@ -1,11 +1,12 @@
 import { sanitizePrefs, DEFAULT_PREFS, type Prefs } from './prefs';
-import { App, ItemView, Platform, MarkdownRenderChild, Notice, Plugin, PluginSettingTab, Setting, TFile, WorkspaceLeaf, debounce, moment, normalizePath } from 'obsidian';
+import { App, ItemView, requestUrl, Platform, MarkdownRenderChild, Notice, Plugin, PluginSettingTab, Setting, TFile, WorkspaceLeaf, debounce, moment, normalizePath } from 'obsidian';
 import * as XLSX from 'xlsx/dist/xlsx.full.min.js';
 import { parseWorkbook, SheetError } from './parser';
 import { mountDashboard, DashCtx, DashState } from './dashboard';
 import { makeT, Lang } from './i18n';
 import { GoogleError, connect, extractFileId, fetchSheet } from './google';
 import { ImportModal, pickCsv } from './importer';
+import { emptyPrices, parseManual, refreshPrices, type PriceData } from './prices';
 
 const VIEW_TYPE = 'tally-dashboard';
 const EXT = /^(xlsx|xls|xlsm)$/i;
@@ -22,8 +23,10 @@ interface TallySettings {
   refreshToken: string;
   plan: any;
   ui: any;
+  prices: boolean; // fetch market prices from Yahoo Finance
+  priceSymbols: string; // manual "ISIN = Yahoo symbol" lines
 }
-const DEFAULTS: TallySettings = { filePath: '', language: 'auto', oneOff: 'Housing/Forniture', noteName: 'Dashboard', source: 'local', sheetUrl: '', clientId: '', clientSecret: '', refreshToken: '', plan: {}, ui: {} };
+const DEFAULTS: TallySettings = { filePath: '', language: 'auto', oneOff: 'Housing/Forniture', noteName: 'Dashboard', source: 'local', sheetUrl: '', clientId: '', clientSecret: '', refreshToken: '', plan: {}, ui: {}, prices: true, priceSymbols: '' };
 
 class Store {
   state: DashState = { data: null, error: null, loading: false, mtime: 0, fileName: '' };
@@ -137,8 +140,42 @@ class Store {
       next = { data: null, error: { code, detail }, loading: false, mtime: 0, fileName: '' };
     }
     if (my !== this.token) return; // a newer load is running
-    this.state = next;
+    this.state = { ...next, prices: this.state.prices, pricesLoading: this.state.pricesLoading };
     this.emit();
+    void this.loadPrices();
+  }
+
+  /* ----- market prices (prices.json in the plugin folder) ----- */
+  private pricesPath() { return normalizePath(this.plugin.manifest.dir + '/prices.json'); }
+  private pricesBusy = false;
+  async loadPrices(force = false) {
+    const st = this.plugin.settings;
+    if (!st.prices) { if (this.state.prices) { this.state = { ...this.state, prices: null }; this.emit(); } return; }
+    const { adapter } = this.plugin.app.vault;
+    let P: PriceData = this.state.prices || emptyPrices();
+    if (!this.state.prices) {
+      try { if (await adapter.exists(this.pricesPath())) P = JSON.parse(await adapter.read(this.pricesPath())); } catch { P = emptyPrices(); }
+      this.state = { ...this.state, prices: P }; this.emit();
+    }
+    const tx = this.state.data?.tx || [];
+    if (!tx.length || this.pricesBusy) return;
+    const known = tx.every(t => !(t.isin || t.ticker) || P.symbols[(t.isin || t.ticker).toUpperCase()] != null);
+    if (!force && known && Date.now() - (P.updated || 0) < 4 * 3600 * 1000) return;
+    this.pricesBusy = true; this.state = { ...this.state, pricesLoading: true }; this.emit();
+    try {
+      const get = async (url: string) => {
+        const r = await requestUrl({ url, headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' }, throw: false });
+        if (r.status >= 400) throw new Error('HTTP ' + r.status);
+        return r.json;
+      };
+      const next = await refreshPrices(get, tx, P, parseManual(st.priceSymbols));
+      try { await adapter.write(this.pricesPath(), JSON.stringify(next)); } catch { /* prices are optional */ }
+      this.state = { ...this.state, prices: next };
+    } catch (e: any) {
+      this.state = { ...this.state, prices: { ...P, error: String(e?.message ?? e) } };
+    } finally {
+      this.pricesBusy = false; this.state = { ...this.state, pricesLoading: false }; this.emit();
+    }
   }
 }
 
@@ -203,7 +240,8 @@ export default class TallyPlugin extends Plugin {
       },
       lang: this.lang(), debug: (s: string) => { if (Platform.isMobile) void this.dbg(s); },
       tab,
-      importTR: () => this.importTR()
+      importTR: () => this.importTR(),
+      refreshPrices: () => { void this.store.loadPrices(true); }
     };
   }
 
@@ -384,6 +422,14 @@ class TallySettingTab extends PluginSettingTab {
           p.settings.refreshToken = ''; await p.saveSettings(); this.display();
         }));
     }
+    new Setting(containerEl).setName(t('set.prices')).setDesc(t('set.pricesDesc')).addToggle(x => {
+      x.setValue(p.settings.prices).onChange(async v => { p.settings.prices = v; await p.saveSettings(); void p.store.loadPrices(true); });
+    });
+    new Setting(containerEl).setName(t('set.symbols')).setDesc(t('set.symbolsDesc')).addTextArea(x => {
+      x.setPlaceholder('IE00BFMXXD54 = VUAA.DE').setValue(p.settings.priceSymbols).onChange(async v => { p.settings.priceSymbols = v; await p.saveSettings(); });
+      x.inputEl.rows = 3;
+      x.inputEl.addEventListener('blur', () => { void p.store.loadPrices(true); });
+    });
     new Setting(containerEl).setName(t('set.lang')).setDesc(t('set.langDesc')).addDropdown(d => {
       d.addOption('auto', t('set.langAuto')).addOption('it', 'Italiano').addOption('en', 'English');
       d.setValue(p.settings.language).onChange(async v => { p.settings.language = v as any; await p.saveSettings(); p.rebuildViews(); this.display(); });

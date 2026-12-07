@@ -118,6 +118,8 @@ One row per transaction. Tally works out shares held, average cost and realised 
 | Tax | 0.52 | Withholding or capital-gains tax on that row |
 | ID | | The broker's transaction ID, filled in by the import; used to skip duplicates |
 
+**Prices.** Tally downloads daily closing prices from Yahoo Finance for every ISIN or ticker in the tab (Xetra listing first, other currencies converted to EUR) and keeps them in `prices.json` in the plugin folder, so the phone shows them too. Only ISINs and tickers are sent, never amounts. If a holding gets the wrong listing, set it in the settings (*Instrument symbols*, e.g. `IE00BFMXXD54 = VUAA.DE`); you can also turn prices off.
+
 Interest and tax rows without an asset count for the whole account (for example Trade Republic interest and stamp duty).
 
 **Import from Trade Republic.** In the Trade Republic app, export your transactions as CSV (account statements, *Transaction export*). In Obsidian run **Tally: Import Trade Republic CSV** (or the button in the Investing view), pick the file, and Tally shows how many rows are new, already in the sheet, or skipped (transfers, top-ups). **Copy** puts the new rows on the clipboard in the tab's column order: paste them at the bottom of *Investing Trades*, column A. The file is read on your device only; names, IBANs and descriptions in it are never kept. Tally does not write to your sheet: its Google access stays read-only.
@@ -146,7 +148,7 @@ Click the gear icon in the dashboard header: look (classic or flat), theme, pale
 ## Privacy and security
 
 - **Read-only**: the access scope is `drive.readonly`. Tally never writes to your Drive.
-- **Local only**: the sheet is exported to `.xlsx` and parsed on your computer. No analytics, no third-party servers.
+- **Local only**: the sheet is exported to `.xlsx` and parsed on your computer. No analytics. The only other server contacted is Yahoo Finance for market prices (ISINs and tickers only; can be turned off in the settings).
 - **Your secrets**: the client secret and the sign-in token are stored in the plugin's `data.json` inside your vault. **Do not commit or share that file.** If you sync your vault, exclude `.obsidian/plugins/tally/data.json`.
 - A copy of the downloaded sheet is kept as `cache.xlsx` in the plugin folder, so the dashboard opens instantly and works offline. It contains your financial data: treat it like the rest of your vault.
 
