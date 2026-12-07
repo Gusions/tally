@@ -1,6 +1,6 @@
 {
   "name": "tally-money",
-  "version": "0.9.10",
+  "version": "0.10.0",
   "private": true,
   "description": "Personal finance dashboard for Obsidian, read from an xlsx in the vault",
   "scripts": {

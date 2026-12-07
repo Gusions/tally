@@ -343,3 +343,23 @@ body:has(.workspace-leaf.mod-active .tally.ty-hidenav) .mobile-navbar { display:
 
 /* 0.9.9 never let the browser shift the scroll position on its own */
 .tally-view, .tally, .tally * { overflow-anchor: none; }
+
+/* investments: closed holdings, Trade Republic import dialog */
+.tally .muted { color: var(--ty-muted); }
+.tally-import { width: min(760px, 94vw); }
+.tally-import .ti-file { border: 1px dashed var(--background-modifier-border); border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; }
+.tally-import .ti-name { font-weight: 500; }
+.tally-import .ti-meta { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.tally-import .ti-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.tally-import .ti-stat { background: var(--background-secondary); border-radius: 8px; padding: 10px 12px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.tally-import .ti-stat.ti-hl { outline: 1px solid var(--interactive-accent); }
+.tally-import .ti-n { font-size: 1.4em; font-weight: 600; color: var(--text-normal); font-variant-numeric: tabular-nums; }
+.tally-import .ti-warn { color: var(--text-warning); }
+.tally-import .ti-tbl { max-height: 320px; overflow: auto; margin-bottom: 10px; }
+.tally-import table { width: 100%; border-collapse: collapse; font-size: var(--font-ui-smaller); }
+.tally-import th, .tally-import td { padding: 5px 8px; border-bottom: 1px solid var(--background-modifier-border); text-align: left; white-space: nowrap; }
+.tally-import th.n, .tally-import td.n { text-align: right; font-variant-numeric: tabular-nums; }
+.tally-import .ti-opt { margin: 8px 0 4px; }
+.tally-import .ti-bar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+@media (max-width: 600px) { .tally-import .ti-stats { grid-template-columns: 1fr; } }
+.tally .mk text { paint-order: stroke; stroke: var(--ty-card); stroke-width: 3px; stroke-linejoin: round; }

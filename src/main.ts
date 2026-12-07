@@ -1,10 +1,13 @@
 import { sanitizePrefs, DEFAULT_PREFS, type Prefs } from './prefs';
-import { App, ItemView, Platform, MarkdownRenderChild, Notice, Plugin, PluginSettingTab, Setting, TFile, WorkspaceLeaf, debounce, moment, normalizePath } from 'obsidian';
+import { App, ItemView, requestUrl, Platform, MarkdownRenderChild, Notice, Plugin, PluginSettingTab, Setting, TFile, WorkspaceLeaf, debounce, moment, normalizePath } from 'obsidian';
 import * as XLSX from 'xlsx/dist/xlsx.full.min.js';
 import { parseWorkbook, SheetError } from './parser';
 import { mountDashboard, DashCtx, DashState } from './dashboard';
 import { makeT, Lang } from './i18n';
 import { GoogleError, connect, extractFileId, fetchSheet } from './google';
+import { ImportModal, pickCsv } from './importer';
+import { withImported, type Imported } from './invest';
+import { emptyPrices, parseManual, refreshPrices, type PriceData } from './prices';
 
 const VIEW_TYPE = 'tally-dashboard';
 const EXT = /^(xlsx|xls|xlsm)$/i;
@@ -21,8 +24,10 @@ interface TallySettings {
   refreshToken: string;
   plan: any;
   ui: any;
+  prices: boolean; // fetch market prices from Yahoo Finance
+  priceSymbols: string; // manual "ISIN = Yahoo symbol" lines
 }
-const DEFAULTS: TallySettings = { filePath: '', language: 'auto', oneOff: 'Housing/Forniture', noteName: 'Dashboard', source: 'local', sheetUrl: '', clientId: '', clientSecret: '', refreshToken: '', plan: {}, ui: {} };
+const DEFAULTS: TallySettings = { filePath: '', language: 'auto', oneOff: 'Housing/Forniture', noteName: 'Dashboard', source: 'local', sheetUrl: '', clientId: '', clientSecret: '', refreshToken: '', plan: {}, ui: {}, prices: true, priceSymbols: '' };
 
 class Store {
   state: DashState = { data: null, error: null, loading: false, mtime: 0, fileName: '' };
@@ -107,7 +112,7 @@ class Store {
           const buf = await adapter.readBinary(this.cachePath());
           const st = await adapter.stat(this.cachePath());
           const u = new Uint8Array(buf); let h = 2166136261 >>> 0; for (let i = 0; i < u.length; i++) { h ^= u[i]; h = Math.imul(h, 16777619) >>> 0; }
-          const data = parseWorkbook(XLSX, XLSX.read(buf, { type: 'array' }));
+          const data = await this.withImports(parseWorkbook(XLSX, XLSX.read(buf, { type: 'array' })));
           if (my === this.token) {
             this.sig = u.length + ':' + h;
             this.state = { data, error: null, loading: true, mtime: st?.mtime ?? 0, fileName: this.state.fileName || 'Google Sheets' };
@@ -126,7 +131,7 @@ class Store {
         if (this.state.data && sig === this.sig && !src.offline) { if (my === this.token) { this.state = { ...this.state, loading: false, error: null }; this.emit(); } return; }
         this.sig = sig;
         const wb = XLSX.read(src.buf, { type: 'array' });
-        const data = parseWorkbook(XLSX, wb);
+        const data = await this.withImports(parseWorkbook(XLSX, wb));
         next = { data, error: null, loading: false, mtime: src.mtime, fileName: src.name };
         if (src.offline) new Notice(this.plugin.t()('notice.offline'));
       }
@@ -136,8 +141,61 @@ class Store {
       next = { data: null, error: { code, detail }, loading: false, mtime: 0, fileName: '' };
     }
     if (my !== this.token) return; // a newer load is running
-    this.state = next;
+    this.state = { ...next, prices: this.state.prices, pricesLoading: this.state.pricesLoading };
     this.emit();
+    void this.loadPrices();
+  }
+
+  /* ----- broker transactions saved by the import (trades.json in the plugin folder) ----- */
+  private raw: any = null;
+  private imported: Imported | null | undefined = undefined;
+  private tradesPath() { return normalizePath(this.plugin.manifest.dir + '/trades.json'); }
+  async getImported(): Promise<Imported | null> {
+    if (this.imported !== undefined) return this.imported;
+    const { adapter } = this.plugin.app.vault;
+    try { this.imported = (await adapter.exists(this.tradesPath())) ? JSON.parse(await adapter.read(this.tradesPath())) : null; } catch { this.imported = null; }
+    return this.imported ?? null;
+  }
+  async withImports(data: any) { this.raw = data; const imp = await this.getImported(); return imp ? { ...data, tx: withImported(data.tx, imp) } : data; }
+  sheetTx() { return (this.raw?.tx || []) as any[]; }
+  async saveImported(imp: Imported | null) {
+    const { adapter } = this.plugin.app.vault;
+    if (imp) await adapter.write(this.tradesPath(), JSON.stringify(imp)); else if (await adapter.exists(this.tradesPath())) await adapter.remove(this.tradesPath());
+    this.imported = imp;
+    if (this.raw) { this.state = { ...this.state, data: imp ? { ...this.raw, tx: withImported(this.raw.tx, imp) } : this.raw }; this.emit(); void this.loadPrices(true); }
+  }
+
+  /* ----- market prices (prices.json in the plugin folder) ----- */
+  private pricesPath() { return normalizePath(this.plugin.manifest.dir + '/prices.json'); }
+  private pricesBusy = false;
+  async loadPrices(force = false) {
+    const st = this.plugin.settings;
+    if (!st.prices) { if (this.state.prices) { this.state = { ...this.state, prices: null }; this.emit(); } return; }
+    const { adapter } = this.plugin.app.vault;
+    let P: PriceData = this.state.prices || emptyPrices();
+    if (!this.state.prices) {
+      try { if (await adapter.exists(this.pricesPath())) P = JSON.parse(await adapter.read(this.pricesPath())); } catch { P = emptyPrices(); }
+      this.state = { ...this.state, prices: P }; this.emit();
+    }
+    const tx = this.state.data?.tx || [];
+    if (!tx.length || this.pricesBusy) return;
+    const known = tx.every(t => !(t.isin || t.ticker) || P.symbols[(t.isin || t.ticker).toUpperCase()] != null);
+    if (!force && known && Date.now() - (P.updated || 0) < 4 * 3600 * 1000) return;
+    this.pricesBusy = true; this.state = { ...this.state, pricesLoading: true }; this.emit();
+    try {
+      const get = async (url: string) => {
+        const r = await requestUrl({ url, headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' }, throw: false });
+        if (r.status >= 400) throw new Error('HTTP ' + r.status);
+        return r.json;
+      };
+      const next = await refreshPrices(get, tx, P, parseManual(st.priceSymbols));
+      try { await adapter.write(this.pricesPath(), JSON.stringify(next)); } catch { /* prices are optional */ }
+      this.state = { ...this.state, prices: next };
+    } catch (e: any) {
+      this.state = { ...this.state, prices: { ...P, error: String(e?.message ?? e) } };
+    } finally {
+      this.pricesBusy = false; this.state = { ...this.state, pricesLoading: false }; this.emit();
+    }
   }
 }
 
@@ -201,8 +259,16 @@ export default class TallyPlugin extends Plugin {
         onChange: (fn: () => void) => { this.prefListeners.add(fn); return () => { this.prefListeners.delete(fn); }; }
       },
       lang: this.lang(), debug: (s: string) => { if (Platform.isMobile) void this.dbg(s); },
-      tab
+      tab,
+      importTR: () => this.importTR(),
+      refreshPrices: () => { void this.store.loadPrices(true); }
     };
+  }
+
+  importTR() {
+    const t = this.t(), data = this.store.state.data;
+    if (!data) { new Notice(t('imp.noData')); this.store.ensure(); return; }
+    void this.store.getImported().then(imp => pickCsv((text, name) => new ImportModal(this.app, t, this.lang(), this.store.sheetTx(), imp, text, name, next => this.store.saveImported(next)).open()));
   }
 
   async onload() {
@@ -234,6 +300,7 @@ export default class TallyPlugin extends Plugin {
     this.addCommand({ id: 'open-dashboard', name: t('cmd.open'), callback: () => { void this.activateView(); } });
     this.addCommand({ id: 'create-note', name: t('cmd.note'), callback: () => { void this.createNote(); } });
     this.addCommand({ id: 'reload', name: t('cmd.reload'), callback: () => { void this.store.load(); } });
+    this.addCommand({ id: 'import-trade-republic', name: t('cmd.import'), callback: () => this.importTR() });
 
     mark('code-block');
     this.registerMarkdownCodeBlockProcessor('tally', (src, el, ctx) => {
@@ -375,6 +442,14 @@ class TallySettingTab extends PluginSettingTab {
           p.settings.refreshToken = ''; await p.saveSettings(); this.display();
         }));
     }
+    new Setting(containerEl).setName(t('set.prices')).setDesc(t('set.pricesDesc')).addToggle(x => {
+      x.setValue(p.settings.prices).onChange(async v => { p.settings.prices = v; await p.saveSettings(); void p.store.loadPrices(true); });
+    });
+    new Setting(containerEl).setName(t('set.symbols')).setDesc(t('set.symbolsDesc')).addTextArea(x => {
+      x.setPlaceholder('IE00BFMXXD54 = VUAA.DE').setValue(p.settings.priceSymbols).onChange(async v => { p.settings.priceSymbols = v; await p.saveSettings(); });
+      x.inputEl.rows = 3;
+      x.inputEl.addEventListener('blur', () => { void p.store.loadPrices(true); });
+    });
     new Setting(containerEl).setName(t('set.lang')).setDesc(t('set.langDesc')).addDropdown(d => {
       d.addOption('auto', t('set.langAuto')).addOption('it', 'Italiano').addOption('en', 'English');
       d.setValue(p.settings.language).onChange(async v => { p.settings.language = v as any; await p.saveSettings(); p.rebuildViews(); this.display(); });

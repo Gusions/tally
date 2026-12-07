@@ -95,12 +95,34 @@ One line per account, one column per month (column B is the end of the previous 
 | Tab | Required | What goes in it |
 | --- | :---: | --- |
 | `Start here` | no | A short reminder of the steps above |
-| `Investing Trades` | no | One row per purchase: month, date, asset, ticker, amount, fee. Feeds the Investing view: invested over time, amount per instrument, purchases table |
+| `Investing Trades` | no | One row per transaction: month, date, asset, ticker, amount, fee, then type, shares, price, ISIN, tax, ID (see below). Feeds the Investing view |
 | `Income History` | no | One row per income source, one column per month. A name starting with `Employee` counts as employee income, `Freelance` as freelance income, `Unemployment` as unemployment benefit, anything else as Other. Keep the `Total` row |
 | `Scheduled Payments` | no | Upcoming payments: date, amount, description |
 | `[CLOSED] BTC`, `[HOUSE] Recap` | no | Closed bitcoin position, home purchase costs and sale scenarios. Not in the templates: they follow the author's own sheets, see `src/parser.ts` |
 
 Tabs are found by **name** (case and punctuation ignored; the tab only has to *contain* the name), so do not rename them.
+
+### Investing Trades: the investment ledger
+
+One row per transaction. Tally works out shares held, average cost and realised gains from it, so you never type them.
+
+| Column | Example | Notes |
+| --- | --- | --- |
+| Month, Date | 2026-05-04 | Real dates |
+| Asset, Ticker | FTSE All-World, VWCE | Rows with the same ISIN, ticker or asset name are one holding |
+| Amount (€) | 450 | Gross, positive. For Tax, a negative amount is a refund |
+| Fee | 1 | |
+| Type | Buy | Buy, Sell, Dividend, Interest, Tax, Split, Transfer in (Italian words work too). Blank = Buy, so sheets from 0.9 keep working |
+| Shares, Price | 3.789154, 118.76 | Without Shares, the holding shows its cost but no share count or average cost. For Split, Shares is the ratio (2 = 2-for-1) |
+| ISIN | IE00BK5BQT80 | |
+| Tax | 0.52 | Withholding or capital-gains tax on that row |
+| ID | | The broker's transaction ID, filled in by the import; used to skip duplicates |
+
+**Prices.** Tally downloads daily closing prices from Yahoo Finance for every ISIN or ticker in the tab (Xetra listing first, other currencies converted to EUR) and keeps them in `prices.json` in the plugin folder, so the phone shows them too. Only ISINs and tickers are sent, never amounts. If a holding gets the wrong listing, set it in the settings (*Instrument symbols*, e.g. `IE00BFMXXD54 = VUAA.DE`); you can also turn prices off.
+
+Interest and tax rows without an asset count for the whole account (for example Trade Republic interest and stamp duty).
+
+**Import from Trade Republic.** In the Trade Republic app, export your transactions as CSV (account statements, *Transaction export*). In Obsidian run **Tally: Import Trade Republic CSV** (or the button in the Investing view), pick the file, and Tally shows how many rows are new, already in the sheet, or skipped (transfers, top-ups). **Import into Tally** saves them in `trades.json` in the plugin folder: from then on Tally uses them in place of the sheet rows for the same dates, so sales and closed positions show up right away. Import a newer export any time; rows already imported are skipped. If you also want them in the sheet, **Copy for the sheet** puts them on the clipboard in the tab's column order (paste at the bottom of *Investing Trades*, column A). The file is read on your device only; names, IBANs and descriptions in it are never kept. Tally does not write to your sheet: its Google access stays read-only.
 
 ### Good to know
 
@@ -117,6 +139,7 @@ Tabs are found by **name** (case and punctuation ignored; the tab only has to *c
 | Open dashboard | Opens the dashboard in a tab |
 | Create the dashboard note | Adds a note with a ` ```tally ` block (`tab: spending` opens a specific view) |
 | Reload | Re-reads the spreadsheet now |
+| Import Trade Republic CSV | Finds the transactions missing from *Investing Trades* and copies them for pasting |
 
 ## Customise
 
@@ -125,8 +148,9 @@ Click the gear icon in the dashboard header: look (classic or flat), theme, pale
 ## Privacy and security
 
 - **Read-only**: the access scope is `drive.readonly`. Tally never writes to your Drive.
-- **Local only**: the sheet is exported to `.xlsx` and parsed on your computer. No analytics, no third-party servers.
+- **Local only**: the sheet is exported to `.xlsx` and parsed on your computer. No analytics. The only other server contacted is Yahoo Finance for market prices (ISINs and tickers only; can be turned off in the settings).
 - **Your secrets**: the client secret and the sign-in token are stored in the plugin's `data.json` inside your vault. **Do not commit or share that file.** If you sync your vault, exclude `.obsidian/plugins/tally/data.json`.
+- Imported Trade Republic transactions are kept in `trades.json` (dates, ISINs, shares, amounts; no names or IBANs) and Yahoo prices in `prices.json`, both in the plugin folder.
 - A copy of the downloaded sheet is kept as `cache.xlsx` in the plugin folder, so the dashboard opens instantly and works offline. It contains your financial data: treat it like the rest of your vault.
 
 ## Troubleshooting

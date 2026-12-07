@@ -1,6 +1,8 @@
 /* Reads the "Money Tools" workbook (already parsed by SheetJS) into the data the dashboard needs.
    Nothing here is stored: the xlsx in the vault stays the single source of truth. */
 
+import { parseType, type Tx } from './invest';
+
 export interface Section { name: string; rows: string[] }
 
 export interface Data {
@@ -13,7 +15,8 @@ export interface Data {
   house: { costs: [string, number][]; total: number };
   housePlan: { items: [string, number][]; actual: number; saving: number };
   sell: [string, number, number, number][]; // scenario key, price, proceeds, net
-  trades: [string, string, string, number, number][]; // iso date, asset, ticker, amount, fee
+  trades: [string, string, string, number, number][]; // purchases only: iso date, asset, ticker, amount, fee
+  tx: Tx[]; // every row of the investing ledger
   scheduled: [string, number, string][]; // iso date, amount, what
   income: Record<string, Record<string, number>>; // group -> yyyy-mm -> amount
   sources: [string, number, string][]; // label, total, group
@@ -29,6 +32,16 @@ const num = (v: any): number => {
   if (s === '' || s === '-') return 0;
   const n = parseFloat(s.replace(/\./g, '').replace(',', '.'));
   return isNaN(n) ? 0 : n;
+};
+// numbers typed as text: "1.234,56" and "1234,56" (comma as decimal point), "1234.56" and "0.14516" (dot)
+const dec = (v: any): number | null => {
+  if (typeof v === 'number') return v;
+  let s = String(v ?? '').replace(/[€\s]/g, '');
+  if (s === '' || s === '-') return null;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^-?\d{1,3}(\.\d{3}){2,}$/.test(s)) s = s.replace(/\./g, ''); // 1.234.567; a single dot is a decimal point
+  const n = parseFloat(s);
+  return isNaN(n) ? null : n;
 };
 const isSerial = (v: any) => typeof v === 'number' && v > 40000 && v < 60000;
 const ser2d = (s: number) => new Date(Date.UTC(1899, 11, 30) + Math.round(s * 864e5));
@@ -60,7 +73,7 @@ export function parseWorkbook(XLSX: any, wb: any): Data {
   const D: Data = {
     year, expenses: [], overview: {}, sections: [], giacenze: { years: [], saldo: [], media: [] },
     btc: { buys: [], spent: 0, sold: 0, sellDate: '', sellPrice: 0 }, house: { costs: [], total: 0 },
-    housePlan: { items: [], actual: 0, saving: 0 }, sell: [], trades: [], scheduled: [], income: {},
+    housePlan: { items: [], actual: 0, saving: 0 }, sell: [], trades: [], tx: [], scheduled: [], income: {},
     sources: [], avgIncome: 0, daily: {}
   };
 
@@ -133,9 +146,20 @@ export function parseWorkbook(XLSX: any, wb: any): Data {
     if (l.startsWith('sell price')) D.sell.push([l.split('-').pop()!.trim(), num(r[1]), num(r[2]), num(r[3])]);
   });
 
-  // trade republic purchases
+  // investing ledger: Month, Date, Asset, Ticker, Amount, Fee, then optional Type, Shares, Price, ISIN, Tax, ID.
+  // Rows from before 0.10 have only the first six columns: a blank Type is a purchase.
   sheet('investing', true).forEach(r => {
-    if (isSerial(r[1]) && typeof r[4] === 'number' && typeof r[3] === 'string') D.trades.push([iso(r[1]), r[2], r[3], round2(r[4]), num(r[5])]);
+    const date = isSerial(r[1]) ? iso(r[1]) : typeof r[1] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r[1].trim()) ? r[1].trim() : '';
+    if (!date) return;
+    const type = parseType(r[6]);
+    const amount = dec(r[4]);
+    if (!type || amount == null) return;
+    const s = (v: any) => v == null ? '' : String(v).trim();
+    const t: Tx = { date, type, asset: s(r[2]), ticker: s(r[3]), isin: s(r[9]).toUpperCase(), shares: dec(r[7]), price: dec(r[8]),
+      amount: round2(amount), fee: Math.abs(dec(r[5]) ?? 0), tax: dec(r[10]) ?? 0, id: s(r[11]) };
+    if ((type === 'buy' || type === 'sell' || type === 'split' || type === 'in') && !t.asset && !t.ticker && !t.isin) return;
+    D.tx.push(t);
+    if (type === 'buy') D.trades.push([date, t.asset, t.ticker || t.isin, t.amount, t.fee]);
   });
 
   // scheduled payments
