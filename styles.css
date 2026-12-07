@@ -363,3 +363,9 @@ body:has(.workspace-leaf.mod-active .tally.ty-hidenav) .mobile-navbar { display:
 .tally-import .ti-bar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 @media (max-width: 600px) { .tally-import .ti-stats { grid-template-columns: 1fr; } }
 .tally .mk text { paint-order: stroke; stroke: var(--ty-card); stroke-width: 3px; stroke-linejoin: round; }
+.tally .card.pf .ch-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.tally .card.pf .ch-h .ctl { margin: 0; }
+.tally .pfbar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; gap: 2px; margin: 10px 0 12px; }
+.tally .pfbar i { display: block; height: 100%; min-width: 3px; }
+.tally .pfn { white-space: nowrap; } .tally .pfn .sw { margin-right: 6px; } .tally .pfn .muted { font-size: 12px; }
+.tally .pfp { display: block; font-size: 11.5px; color: var(--ty-muted); }

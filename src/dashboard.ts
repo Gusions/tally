@@ -444,7 +444,7 @@ export function mountDashboard(root: HTMLElement, ctx: DashCtx): () => void {
           vv.push(v); nn.push(net);
         });
         const marks = PF.sales.filter(x => !S.ivH.includes(x.key) && x.date >= dates[0] && x.date <= asOf).map(x => { let j = dates.findIndex(d => d >= x.date); if (j < 0) j = dates.length - 1; return { i: j, v: vv[j], c: '--s4', t: x.ticker || (x.asset || x.isin).split(' ')[0], tip: saleTip(x) }; });
-        vchart = card('valinv', { title: t('iv.valInv'), cls: 'w7', sub: t('iv.valInvSub') + (marks.length ? ' ' + t('iv.sellMarks') : ''),
+        vchart = card('valinv', { title: t('iv.valInv'), sub: t('iv.valInvSub') + (marks.length ? ' ' + t('iv.sellMarks') : ''),
           draw: (b: HTMLElement) => lineChart(b, { labels: dates.map(d => dmy(d).slice(0, 5)), height: 260, aria: t('iv.valInv'), marks, series: [{ label: t('iv.value'), c: '--s1', values: vv }, { label: t('iv.net'), c: '--s2', values: nn }] }),
           table: { head: [t('col.date'), t('iv.value'), t('iv.net')], num: [1, 2], rows: dates.map((d, j) => [dmy(d), eur2(vv[j]), eur2(nn[j])]).reverse() } });
       }
@@ -452,7 +452,7 @@ export function mountDashboard(root: HTMLElement, ctx: DashCtx): () => void {
     const pxNote = !ctx.refreshPrices && !PR ? '' : `<p class="note">${esc(st0.pricesLoading ? t('iv.pxLoading') : PR && PR.updated ? t('iv.pxNote', { d: pxDate ? dmy(pxDate) : '–' }) : t('iv.pxNone'))}${PR?.error && !st0.pricesLoading ? ' ' + esc(t('iv.pxErr', { e: PR.error })) : ''}</p>`;
     const nf = (x: number | null, d = 4) => x == null ? '–' : new Intl.NumberFormat(locale, { maximumFractionDigits: d }).format(x);
     const lang = ctx.lang || (locale.startsWith('it') ? 'it' : 'en');
-    const cc = pts.length > 1 ? card('cum', { title: t('iv.netCum'), cls: 'w7', sub: t('iv.netCumSub'),
+    const cc = pts.length > 1 ? card('cum', { title: t('iv.netCum'), sub: t('iv.netCumSub'),
       draw: (b: HTMLElement) => lineChart(b, { labels: pts.map(p => dmy(p[0]).slice(0, 5)), height: 250, aria: t('iv.netCum'), series: [{ label: t('iv.net'), c: '--s1', values: pts.map(p => p[1]) }],
         marks: PF.sales.filter(x => !S.ivH.includes(x.key) && inRange({ date: x.date } as Tx)).map(x => { const j = pts.findIndex(p => p[0] === x.date); return j < 0 ? null : { i: j, v: pts[j][1], c: '--s4', t: x.ticker || (x.asset || x.isin).split(' ')[0], tip: saleTip(x) }; }).filter(Boolean) }),
       table: { head: [t('col.date'), t('iv.net')], num: [1], rows: pts.map(p => [dmy(p[0]), eur2(p[1])]) } }) : '';
@@ -460,22 +460,28 @@ export function mountDashboard(root: HTMLElement, ctx: DashCtx): () => void {
     const compTot = compBase.reduce((a, x) => a + x.v, 0) || 1;
     const items = compBase.map((x, i) => ({ l: hLabel(x.h), v: x.v / compTot * 100, a: x.v, c: ['--s1', '--s2', '--s3', '--s4', '--s5', '--s6', '--s7'][i % 7] }));
     const pctF = (v: number) => NUM1.format(v) + '%';
-    const compCard = items.length ? `<div class="card w5"><h2>${esc(t('iv.comp'))}</h2><p class="sub">${esc(hasPx ? t('iv.compSubPx', { d: pxDate ? dmy(pxDate) : '–' }) : t('iv.compSub'))}</p>${hbars(items, pctF)}
-      <div class="tbl">${tableHtml([t('col.holding'), t('col.shares'), hasPx ? t('col.value') : t('col.cost'), '%'], compBase.map((x, i) => [esc(hLabel(x.h)), nf(x.h.shares, 4), eur2(x.v), pctF(items[i].v)]), [1, 2, 3])}</div></div>` : '';
     const salesCard = PF.sales.filter(x => !S.ivH.includes(x.key)).length ? `<div class="card"><h2>${esc(t('iv.sales'))}</h2><p class="sub">${esc(t('iv.salesSub'))}</p><div class="tbl">${tableHtml(
       [t('col.date'), t('col.holding'), t('col.shares'), t('col.price'), t('iv.proceeds'), t('col.cost'), t('col.realized'), t('col.tax')],
       PF.sales.filter(x => !S.ivH.includes(x.key) && (!S.ivA || x.date >= S.ivA)).map(x => [dmy(x.date), esc(hLabel(x)), nf(x.shares, 6), x.price == null ? '–' : eur2(x.price), eur2(x.proceeds), x.basis == null ? '–' : eur2(x.basis), x.gain == null ? '–' : sgn(x.gain), x.tax ? eur2(x.tax) : '–']),
       [2, 3, 4, 5, 6, 7])}</div></div>` : '';
     const pct = (a: number, b: number) => b ? (a >= 0 ? '+' : '−') + NUM1.format(Math.abs(a / b * 100)) + '%' : '–';
-    const posRow = (h: Holding) => {
-      const v = h.open ? val(h) : null, p = h.open && h.shares != null ? px(h) : null;
-      return [`${esc(hLabel(h))}${h.open ? '' : ` <span class="muted">(${esc(t('iv.closed'))})</span>`}`, nf(h.shares, 6), h.avg == null ? '–' : eur2(h.avg),
-        ...(hasPx ? [p == null ? '–' : eur2(p)] : []), eur2(h.cost), ...(hasPx ? [v == null ? '–' : eur2(v), v == null ? '–' : sgn(v - h.cost), v == null ? '–' : pct(v - h.cost, h.cost)] : []),
-        h.realized ? sgn(h.realized) : '–', h.income ? eur2(h.income) : '–'];
-    };
-    const posRows = [...open, ...(S.ivC ? closed : [])].map(posRow);
-    posRows.push([`<b>${esc(t('col.total'))}</b>`, '', '', ...(hasPx ? [''] : []), `<b>${eur2(PF.cost)}</b>`, ...(hasPx ? [`<b>${eur2(mkt)}</b>`, `<b>${sgn(unreal)}</b>`, `<b>${pct(unreal, costPriced)}</b>`] : []), `<b>${sgn(PF.realized)}</b>`, '']);
-    const posHead = [t('col.holding'), t('col.shares'), t('col.avg'), ...(hasPx ? [t('col.price')] : []), t('col.cost'), ...(hasPx ? [t('col.value'), t('col.unreal'), '%'] : []), t('col.realized'), t('col.income')];
+    // one compact portfolio card: allocation strip on top, one row per holding with everything about it
+    const COLS = ['--s1', '--s2', '--s3', '--s4', '--s5', '--s6', '--s7'];
+    const colOf = (k: string) => COLS[Math.max(0, compBase.findIndex(x => x.h.key === k)) % 7];
+    const gainCell = (g: number | null, base: number) => g == null ? '–' : `<span class="${g >= 0 ? 'up' : 'down'}">${sgn(g)}</span><span class="pfp">${pct(g, base)}</span>`;
+    const strip = compBase.length > 1 ? `<div class="pfbar">${compBase.map((x, i) => `<i style="width:${items[i].v}%;background:var(${items[i].c})" title="${esc(hLabel(x.h))} ${pctF(items[i].v)}"></i>`).join('')}</div>` : '';
+    const name = (h: Holding) => `<span class="pfn"><i class="sw" style="background:var(${h.open ? colOf(h.key) : '--ty-muted'})"></i><b>${esc(h.ticker || h.isin)}</b> <span class="muted">${esc((h.asset || '').replace(/ USD \(Acc\)$/, ''))}</span>${h.open ? '' : ` <span class="muted">(${esc(t('iv.closed'))})</span>`}</span>`;
+    const pfHead = [t('col.holding'), t('col.shares'), t('col.avg'), ...(hasPx ? [t('col.price')] : []), t('col.paid'), ...(hasPx ? [t('col.value'), t('col.gain')] : []), t('col.weight'), ...(S.ivC ? [t('col.realized')] : [])];
+    const pfRows = [...open, ...(S.ivC ? closed : [])].map(h => {
+      const v = h.open ? val(h) : null, p = h.open && h.shares != null ? px(h) : null, w = compBase.findIndex(x => x.h.key === h.key);
+      return [name(h), nf(h.shares, 4), h.avg == null ? '–' : eur2(h.avg), ...(hasPx ? [p == null ? '–' : eur2(p)] : []), h.open ? eur2(h.cost) : '–',
+        ...(hasPx ? [v == null ? '–' : eur2(v), h.open && v != null ? gainCell(v - h.cost, h.cost) : '–'] : []), w >= 0 ? `<b>${pctF(items[w].v)}</b>` : '–', ...(S.ivC ? [h.realized ? sgn(h.realized) : '–'] : [])];
+    });
+    pfRows.push([`<b>${esc(t('col.total'))}</b>`, '', '', ...(hasPx ? [''] : []), `<b>${eur2(PF.cost)}</b>`, ...(hasPx ? [`<b>${eur2(mkt)}</b>`, gainCell(unreal, costPriced)] : []), '<b>100%</b>', ...(S.ivC ? [`<b>${sgn(PF.realized)}</b>`] : [])]);
+    const pfBtns = `${ctx.refreshPrices ? `<button class="chip" data-act="ivPrices"${st0.pricesLoading ? ' disabled' : ''}>↻ ${esc(st0.pricesLoading ? t('iv.pxLoading') : t('iv.pxRefresh'))}</button>` : ''}${ctx.importTR ? `<button class="chip" data-act="ivImport">${esc(t('iv.import'))}</button>` : ''}${closed.length ? `<button class="chip" data-act="ivC" aria-pressed="${!!S.ivC}">${esc(t('iv.showClosed', { n: closed.length }))}</button>` : ''}`;
+    const pfCard = `<div class="card pf"><div class="ch-h"><div><h2>${esc(t('iv.pf'))}</h2><p class="sub">${esc(hasPx ? t('iv.pfSubPx', { d: pxDate ? dmy(pxDate) : '–' }) : t('iv.pfSub'))}</p></div><div class="ctl">${pfBtns}</div></div>
+      ${strip}<div class="tbl">${tableHtml(pfHead, pfRows, pfHead.map((_, i) => i).slice(1))}</div>
+      ${PF.qtyKnown ? '' : `<p class="note">${esc(t('iv.noQty'))}</p>`}${PR?.error && !st0.pricesLoading ? `<p class="note">${esc(t('iv.pxErr', { e: PR.error }))}</p>` : ''}${!hasPx && !st0.pricesLoading ? `<p class="note">${esc(t('iv.pxNone'))}</p>` : ''}</div>`;
     const types = ['buy', 'sell', 'div', 'int', 'tax', 'split', 'in'].filter(k => all.some(x => x.type === k));
     const holdChips = PF.holdings.map(h => tg('ivH', h.key, hLabel(h), !S.ivH.includes(h.key))).join('') + (all.some(isCashTx) ? tg('ivH', '_cash', t('tx.cash'), !S.ivH.includes('_cash')) : '');
     const shown = T.slice(0, S.ivN);
@@ -490,11 +496,8 @@ export function mountDashboard(root: HTMLElement, ctx: DashCtx): () => void {
       ${kpi(t('k.income'), eur2(PF.income), esc(t('k.costs') + ' ' + eur2(PF.fees + PF.taxes)))}
       ${B.buys.length ? kpi(t('k.btc'), sgn(loss), esc(t('k.btcSub', { p: NUM1.format(B.spent ? loss / B.spent * 100 : 0), a: eur(B.spent) }))) : ''}
     </div><div class="grid">
-      ${vchart || cc}${compCard}
-      <div class="card"><h2>${esc(t('iv.pos'))}</h2><p class="sub">${esc(t('iv.posSub'))}</p>
-        <div class="ctl tgl">${closed.length ? `<button class="chip" data-act="ivC" aria-pressed="${!!S.ivC}">${esc(t('iv.showClosed', { n: closed.length }))}</button>` : ''}${ctx.importTR ? `<button class="chip" data-act="ivImport">${esc(t('iv.import'))}</button>` : ''}${ctx.refreshPrices && PR ? `<button class="chip" data-act="ivPrices"${st0.pricesLoading ? ' disabled' : ''}>${esc(t('iv.pxRefresh'))}</button>` : ''}</div>
-        <div class="tbl">${tableHtml(posHead, posRows, posHead.map((_, i) => i).slice(1))}</div>
-        ${PF.qtyKnown ? '' : `<p class="note">${esc(t('iv.noQty'))}</p>`}${pxNote}</div>
+      ${pfCard}
+      ${vchart || cc}
       ${salesCard}
       <div class="card"><h2>${esc(t('iv.ledger'))}</h2><p class="sub">${esc(t('iv.ledgerSub', { n: T.length }))}</p>
         <div class="ctl tgl">${types.map(k => tg('ivT', k, t('tx.' + k), !S.ivT.includes(k))).join('')}<label>${esc(t('ctl.from'))} <input type="date" data-act="ivA" value="${esc(S.ivA)}"></label><label>${esc(t('ctl.to'))} <input type="date" data-act="ivB" value="${esc(S.ivB)}"></label></div>
