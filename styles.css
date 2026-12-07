@@ -362,3 +362,4 @@ body:has(.workspace-leaf.mod-active .tally.ty-hidenav) .mobile-navbar { display:
 .tally-import .ti-opt { margin: 8px 0 4px; }
 .tally-import .ti-bar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 @media (max-width: 600px) { .tally-import .ti-stats { grid-template-columns: 1fr; } }
+.tally .mk text { paint-order: stroke; stroke: var(--ty-card); stroke-width: 3px; stroke-linejoin: round; }

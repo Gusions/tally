@@ -1,8 +1,8 @@
-/* Trade Republic import: reads the CSV export on this device, finds the rows the sheet does not have yet and
-   copies them, in the sheet's column order, for pasting at the bottom of "Investing Trades".
-   Tally's Google access stays read-only, so it never writes to the sheet itself. */
+/* Trade Republic import: reads the CSV export on this device and saves its investment rows in trades.json in the
+   plugin folder. They replace the sheet's own rows for the period the export covers, so nothing has to be pasted.
+   The rows can still be copied in the sheet's column order for whoever wants them in the spreadsheet too. */
 import { App, Modal, Notice } from 'obsidian';
-import { parseTradeRepublic, dedupe, tickerMap, toSheetRows, typeWord, CsvError, type Tx, type TrImport } from './invest';
+import { parseTradeRepublic, tickerMap, toSheetRows, typeWord, mergeImported, CsvError, type Tx, type TrImport, type Imported } from './invest';
 import type { T } from './i18n';
 
 export function pickCsv(onText: (text: string, name: string) => void) {
@@ -19,7 +19,7 @@ export function pickCsv(onText: (text: string, name: string) => void) {
 
 export class ImportModal extends Modal {
   private comma: boolean;
-  constructor(app: App, private t: T, private lang: 'it' | 'en', private sheet: Tx[], private text: string, private fileName: string) {
+  constructor(app: App, private t: T, private lang: 'it' | 'en', private sheet: Tx[], private saved: Imported | null, private text: string, private fileName: string, private save: (imp: Imported) => Promise<void>) {
     super(app);
     this.comma = lang === 'it';
   }
@@ -33,9 +33,12 @@ export class ImportModal extends Modal {
       contentEl.createEl('p', { text: t(e instanceof CsvError && e.code === 'empty' ? 'imp.empty' : 'imp.format') });
       return;
     }
-    const { fresh, known } = dedupe(res.tx, this.sheet);
+    const savedIds = new Set((this.saved?.tx || []).map(x => x.id));
+    const fresh = res.tx.filter(x => !savedIds.has(x.id));
     const tickers = tickerMap(this.sheet);
     const nSkip = res.skipped.reduce((s, x) => s + x.n, 0);
+    const next = mergeImported(this.saved, res, tickers);
+    const replaced = this.sheet.filter(x => !x.id && x.date >= next.from && x.date <= next.to).length;
 
     const file = contentEl.createDiv({ cls: 'ti-file' });
     file.createDiv({ cls: 'ti-name', text: this.fileName });
@@ -44,8 +47,9 @@ export class ImportModal extends Modal {
     const stats = contentEl.createDiv({ cls: 'ti-stats' });
     const stat = (n: number, l: string, cls = '') => { const d = stats.createDiv({ cls: 'ti-stat ' + cls }); d.createDiv({ cls: 'ti-n', text: String(n) }); d.createDiv({ text: l }); };
     stat(fresh.length, t('imp.fresh'), 'ti-hl');
-    stat(known.length, t('imp.known'));
+    stat(res.tx.length - fresh.length, t('imp.known'));
     stat(nSkip, t('imp.skipped'));
+    if (replaced) contentEl.createEl('p', { cls: 'ti-meta', text: t('imp.replaces', { n: replaced, a: next.from, b: next.to }) });
     if (res.unknown.length) contentEl.createEl('p', { cls: 'ti-warn', text: t('imp.unknown', { l: res.unknown.join(', ') }) });
 
     if (fresh.length) {
@@ -66,28 +70,21 @@ export class ImportModal extends Modal {
       contentEl.createEl('p', { text: t('imp.none') });
     }
 
-    const opt = contentEl.createDiv({ cls: 'ti-opt' });
-    const lab = opt.createEl('label');
-    const cb = lab.createEl('input', { type: 'checkbox' }); cb.checked = this.comma;
-    lab.appendText(' ' + t('imp.comma'));
-    cb.addEventListener('change', () => { this.comma = cb.checked; });
-    contentEl.createEl('p', { cls: 'ti-meta', text: t('imp.howto') });
-
     const bar = contentEl.createDiv({ cls: 'ti-bar' });
-    const copy = async (rows: Tx[]) => {
-      const tsv = toSheetRows(rows, this.lang, this.comma, tickers);
-      try { await navigator.clipboard.writeText(tsv); new Notice(t('imp.copied', { n: rows.length })); this.close(); }
+    const copy = bar.createEl('button', { text: t('imp.copyAll', { n: res.tx.length }) });
+    copy.title = t('imp.copyAllTip');
+    copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(toSheetRows(res.tx, this.lang, this.lang === 'it', tickers)); new Notice(t('imp.copied', { n: res.tx.length })); }
       catch { new Notice(t('imp.copyFail')); }
-    };
-    const all = bar.createEl('button', { text: t('imp.copyAll', { n: res.tx.length }) });
-    all.title = t('imp.copyAllTip');
-    all.addEventListener('click', () => { void copy(res.tx); });
+    });
     const cancel = bar.createEl('button', { text: t('imp.cancel') });
     cancel.addEventListener('click', () => this.close());
-    if (fresh.length) {
-      const go = bar.createEl('button', { text: t('imp.copy', { n: fresh.length }), cls: 'mod-cta' });
-      go.addEventListener('click', () => { void copy(fresh); });
-    }
+    const go = bar.createEl('button', { text: t('imp.save', { n: next.tx.length }), cls: 'mod-cta' });
+    go.addEventListener('click', async () => {
+      go.disabled = true;
+      try { await this.save(next); new Notice(t('imp.saved', { n: next.tx.length })); this.close(); }
+      catch (e: any) { go.disabled = false; new Notice('Tally: ' + String(e?.message ?? e)); }
+    });
   }
 
   onClose() { this.contentEl.empty(); }

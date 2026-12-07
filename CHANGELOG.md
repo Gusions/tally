@@ -7,7 +7,7 @@
 - Transactions table with filters by type, holding and date.
 - Market prices: daily closes from Yahoo Finance (ISIN looked up once, Xetra preferred, USD and other currencies converted to EUR), kept in prices.json in the plugin folder. Adds price, market value and unrealised gain per holding, a "Value and net invested over time" chart, and a settings toggle plus manual "ISIN = symbol" overrides.
 - Current allocation card (weight of each holding, by market value) and a Sales table (date, shares, net proceeds, cost basis, result); sales are marked on the charts.
-- Import from Trade Republic: command and button that read the CSV export on the device, skip what the sheet already has (by transaction ID, or date and amount for older rows) and copy the new rows for pasting into the sheet. Transfers, top-ups and migrations are left out; names and IBANs in the export are never kept.
+- Import from Trade Republic: command and button that read the CSV export on the device, skip what is already there (by transaction ID, or date and amount for older rows) and save the new rows in `trades.json`, which replaces the sheet rows for the same period. The rows can still be copied for pasting into the sheet. Transfers, top-ups and migrations are left out; names and IBANs in the export are never kept.
 
 ### 0.9.10
 - Spreadsheet templates (empty and demo) with an editable Categories tab that fills Primary and Secondary, an Investing tab and English labels; rewritten README.

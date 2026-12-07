@@ -54,3 +54,21 @@ if (process.argv[2]) {
   console.log('  interest', p.interest, 'cashTax', p.cashTax, 'fees', p.fees, 'netIn', p.netIn);
 }
 if (fails) { console.log(fails + ' failed'); process.exit(1); } else console.log('all passed');
+
+// saved import replaces hand-typed sheet rows of the same period, keeps the others
+{
+  const { withImported, mergeImported } = require('../src/invest');
+  const sheetRows: Tx[] = [
+    { date: '2025-03-03', type: 'buy', asset: 'Example', ticker: 'EXC', isin: '', shares: null, price: null, amount: 21, fee: 0, tax: 0, id: '' },
+    { date: '2024-12-01', type: 'buy', asset: 'Old fund', ticker: 'OLD', isin: '', shares: 1, price: 10, amount: 10, fee: 0, tax: 0, id: '' }
+  ];
+  const imp = mergeImported(null, tr, {});
+  const merged = withImported(sheetRows, imp);
+  eq('import replaces in-range sheet rows', merged.filter((x: Tx) => x.ticker === 'EXC').length, 0);
+  eq('import keeps out-of-range rows', merged.filter((x: Tx) => x.ticker === 'OLD').length, 1);
+  eq('import adds all its rows', merged.length, tr.tx.length + 1);
+  eq('re-import is idempotent', mergeImported(imp, tr, {}).tx.length, imp.tx.length);
+  const p2 = portfolio(merged);
+  eq('closed after import', p2.holdings.find(h => h.isin === 'US0000000001')!.open, false);
+  if (fails) { console.log(fails + ' failed'); process.exit(1); } else console.log('merge checks passed');
+}

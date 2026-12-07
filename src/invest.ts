@@ -263,3 +263,21 @@ export function toSheetRows(tx: Tx[], lang: 'it' | 'en', comma: boolean, tickers
     typeWord(t.type, lang), num(t.shares, 6), num(t.price, 4), t.isin, t.tax ? num(t.tax, 2) : '', t.id
   ].join('\t')).join('\n');
 }
+
+/** Transactions imported from the broker and saved by Tally replace the sheet's own rows for the period they cover:
+    sheet rows without an ID dated inside the import's range are older hand-typed copies of the same trades. */
+export interface Imported { from: string; to: string; tx: Tx[] }
+export function withImported(sheet: Tx[], imp: Imported | null): Tx[] {
+  if (!imp || !imp.tx.length) return sheet;
+  const ids = new Set(imp.tx.map(t => t.id));
+  const keep = sheet.filter(t => t.id ? !ids.has(t.id) : (t.date < imp.from || t.date > imp.to));
+  return [...keep, ...imp.tx].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+}
+/** Adds a newer export to the saved one (same IDs are replaced, the covered range grows). */
+export function mergeImported(old: Imported | null, add: TrImport, tickers: Record<string, string> = {}): Imported {
+  const m = new Map<string, Tx>(); (old?.tx || []).forEach(t => m.set(t.id || t.date + t.type + t.amount, t));
+  add.tx.forEach(t => { const x = { ...t, ticker: t.ticker || tickers[t.isin] || '' }; m.set(x.id || x.date + x.type + x.amount, x); });
+  const tx = [...m.values()].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  const from = [old?.from, add.from].filter(Boolean).sort()[0] || '', to = [old?.to, add.to].filter(Boolean).sort().pop() || '';
+  return { from, to, tx };
+}

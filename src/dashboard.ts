@@ -194,11 +194,15 @@ export function mountDashboard(root: HTMLElement, ctx: DashCtx): () => void {
     o.labels.forEach((l: string, i: number) => { if (i % step === 0) g += `<text class="ax" x="${x(i)}" y="${h - 8}" text-anchor="middle">${esc(l)}</text>`; });
     (o.notes || []).forEach((nt: any) => { g += `<line x1="${x(nt.i)}" x2="${x(nt.i)}" y1="${m.t}" y2="${y(0)}" stroke="var(--ty-muted)" stroke-dasharray="3 3"/><text class="ax" x="${x(nt.i) + 4}" y="${m.t - 4}">${esc(nt.t)}</text>`; });
     g += `<line id="xh" x1="0" x2="0" y1="${m.t}" y2="${y(0)}" stroke="var(--ty-muted)" opacity="0"/>`;
+    const ends: { x: number; y: number; t: string }[] = [];
     o.series.forEach((s: any) => {
       let d = '', pen = false; s.values.forEach((v: any, i: number) => { if (v == null) { pen = false; return; } d += (pen ? 'L' : 'M') + x(i) + ' ' + y(v); pen = true; });
       g += `<path d="${d}" fill="none" stroke="var(${s.c})" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
-      const li = lastIdx(s.values); if (li >= 0) { g += `<circle cx="${x(li)}" cy="${y(s.values[li])}" r="4" fill="var(${s.c})" stroke="var(--ty-card)" stroke-width="2"/>`; if (wide) g += `<text class="axl" x="${x(li) + 9}" y="${y(s.values[li]) + 4}">${esc(s.short || s.label)}</text>`; }
+      const li = lastIdx(s.values); if (li >= 0) { g += `<circle cx="${x(li)}" cy="${y(s.values[li])}" r="4" fill="var(${s.c})" stroke="var(--ty-card)" stroke-width="2"/>`; if (wide) ends.push({ x: x(li) + 9, y: y(s.values[li]) + 4, t: s.short || s.label }); }
     });
+    // end labels: keep at least 14px apart so close lines don't print on top of each other
+    ends.sort((a, b) => a.y - b.y); for (let k = 1; k < ends.length; k++) if (ends[k].y - ends[k - 1].y < 14) ends[k].y = ends[k - 1].y + 14;
+    ends.forEach(e => g += `<text class="axl" x="${e.x}" y="${e.y}">${esc(e.t)}</text>`);
     (o.marks || []).forEach((mk: any) => { const cx = x(mk.i), cy = y(mk.v); g += `<g class="mk"><title>${esc(mk.tip || mk.t)}</title><path d="M${cx - 6} ${cy - 12}h12l-6 9z" fill="var(${mk.c || '--s2'})" stroke="var(--ty-card)" stroke-width="1.5"/>${(o.marks.length <= 8 && mk.t) ? `<text class="ax" x="${cx}" y="${cy - 16}" text-anchor="middle">${esc(mk.t)}</text>` : ''}</g>`; });
     o.series.forEach((_: any, k: number) => g += `<g id="dots${k}"></g>`);
     box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${esc(o.aria || '')}">${g}</svg>`;
@@ -483,8 +487,7 @@ export function mountDashboard(root: HTMLElement, ctx: DashCtx): () => void {
       ${hasPx ? kpi(t('k.mkt'), eur(mkt), esc(t('k.mktSub', { d: pxDate ? dmy(pxDate) : '–' }))) + kpi(t('k.unreal'), sgn(unreal), esc(t('k.unrealSub', { p: pct(unreal, costPriced) }))) : ''}
       ${!hasPx && sec('invest') ? kpi(t('k.value', { m: mLow(MFULL[Math.max(invIdx - 1, 0)]) }), eur(invNow), esc(t('k.valueSub'))) : ''}
       ${kpi(t('k.realized'), sgn(PF.realized), esc(t('k.realizedSub', { n: sells })))}
-      ${kpi(t('k.income'), eur2(PF.income), esc(t('k.incomeSub')))}
-      ${kpi(t('k.costs'), eur2(PF.fees + PF.taxes), esc(t('k.costsSub', { a: eur2(PF.fees), b: eur2(PF.taxes) })))}
+      ${kpi(t('k.income'), eur2(PF.income), esc(t('k.costs') + ' ' + eur2(PF.fees + PF.taxes)))}
       ${B.buys.length ? kpi(t('k.btc'), sgn(loss), esc(t('k.btcSub', { p: NUM1.format(B.spent ? loss / B.spent * 100 : 0), a: eur(B.spent) }))) : ''}
     </div><div class="grid">
       ${vchart || cc}${compCard}

@@ -6,6 +6,7 @@ import { mountDashboard, DashCtx, DashState } from './dashboard';
 import { makeT, Lang } from './i18n';
 import { GoogleError, connect, extractFileId, fetchSheet } from './google';
 import { ImportModal, pickCsv } from './importer';
+import { withImported, type Imported } from './invest';
 import { emptyPrices, parseManual, refreshPrices, type PriceData } from './prices';
 
 const VIEW_TYPE = 'tally-dashboard';
@@ -111,7 +112,7 @@ class Store {
           const buf = await adapter.readBinary(this.cachePath());
           const st = await adapter.stat(this.cachePath());
           const u = new Uint8Array(buf); let h = 2166136261 >>> 0; for (let i = 0; i < u.length; i++) { h ^= u[i]; h = Math.imul(h, 16777619) >>> 0; }
-          const data = parseWorkbook(XLSX, XLSX.read(buf, { type: 'array' }));
+          const data = await this.withImports(parseWorkbook(XLSX, XLSX.read(buf, { type: 'array' })));
           if (my === this.token) {
             this.sig = u.length + ':' + h;
             this.state = { data, error: null, loading: true, mtime: st?.mtime ?? 0, fileName: this.state.fileName || 'Google Sheets' };
@@ -130,7 +131,7 @@ class Store {
         if (this.state.data && sig === this.sig && !src.offline) { if (my === this.token) { this.state = { ...this.state, loading: false, error: null }; this.emit(); } return; }
         this.sig = sig;
         const wb = XLSX.read(src.buf, { type: 'array' });
-        const data = parseWorkbook(XLSX, wb);
+        const data = await this.withImports(parseWorkbook(XLSX, wb));
         next = { data, error: null, loading: false, mtime: src.mtime, fileName: src.name };
         if (src.offline) new Notice(this.plugin.t()('notice.offline'));
       }
@@ -143,6 +144,25 @@ class Store {
     this.state = { ...next, prices: this.state.prices, pricesLoading: this.state.pricesLoading };
     this.emit();
     void this.loadPrices();
+  }
+
+  /* ----- broker transactions saved by the import (trades.json in the plugin folder) ----- */
+  private raw: any = null;
+  private imported: Imported | null | undefined = undefined;
+  private tradesPath() { return normalizePath(this.plugin.manifest.dir + '/trades.json'); }
+  async getImported(): Promise<Imported | null> {
+    if (this.imported !== undefined) return this.imported;
+    const { adapter } = this.plugin.app.vault;
+    try { this.imported = (await adapter.exists(this.tradesPath())) ? JSON.parse(await adapter.read(this.tradesPath())) : null; } catch { this.imported = null; }
+    return this.imported ?? null;
+  }
+  async withImports(data: any) { this.raw = data; const imp = await this.getImported(); return imp ? { ...data, tx: withImported(data.tx, imp) } : data; }
+  sheetTx() { return (this.raw?.tx || []) as any[]; }
+  async saveImported(imp: Imported | null) {
+    const { adapter } = this.plugin.app.vault;
+    if (imp) await adapter.write(this.tradesPath(), JSON.stringify(imp)); else if (await adapter.exists(this.tradesPath())) await adapter.remove(this.tradesPath());
+    this.imported = imp;
+    if (this.raw) { this.state = { ...this.state, data: imp ? { ...this.raw, tx: withImported(this.raw.tx, imp) } : this.raw }; this.emit(); void this.loadPrices(true); }
   }
 
   /* ----- market prices (prices.json in the plugin folder) ----- */
@@ -248,7 +268,7 @@ export default class TallyPlugin extends Plugin {
   importTR() {
     const t = this.t(), data = this.store.state.data;
     if (!data) { new Notice(t('imp.noData')); this.store.ensure(); return; }
-    pickCsv((text, name) => new ImportModal(this.app, t, this.lang(), data.tx, text, name).open());
+    void this.store.getImported().then(imp => pickCsv((text, name) => new ImportModal(this.app, t, this.lang(), this.store.sheetTx(), imp, text, name, next => this.store.saveImported(next)).open()));
   }
 
   async onload() {

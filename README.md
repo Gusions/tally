@@ -122,7 +122,7 @@ One row per transaction. Tally works out shares held, average cost and realised 
 
 Interest and tax rows without an asset count for the whole account (for example Trade Republic interest and stamp duty).
 
-**Import from Trade Republic.** In the Trade Republic app, export your transactions as CSV (account statements, *Transaction export*). In Obsidian run **Tally: Import Trade Republic CSV** (or the button in the Investing view), pick the file, and Tally shows how many rows are new, already in the sheet, or skipped (transfers, top-ups). **Copy** puts the new rows on the clipboard in the tab's column order: paste them at the bottom of *Investing Trades*, column A. The file is read on your device only; names, IBANs and descriptions in it are never kept. Tally does not write to your sheet: its Google access stays read-only.
+**Import from Trade Republic.** In the Trade Republic app, export your transactions as CSV (account statements, *Transaction export*). In Obsidian run **Tally: Import Trade Republic CSV** (or the button in the Investing view), pick the file, and Tally shows how many rows are new, already in the sheet, or skipped (transfers, top-ups). **Import into Tally** saves them in `trades.json` in the plugin folder: from then on Tally uses them in place of the sheet rows for the same dates, so sales and closed positions show up right away. Import a newer export any time; rows already imported are skipped. If you also want them in the sheet, **Copy for the sheet** puts them on the clipboard in the tab's column order (paste at the bottom of *Investing Trades*, column A). The file is read on your device only; names, IBANs and descriptions in it are never kept. Tally does not write to your sheet: its Google access stays read-only.
 
 ### Good to know
 
@@ -150,6 +150,7 @@ Click the gear icon in the dashboard header: look (classic or flat), theme, pale
 - **Read-only**: the access scope is `drive.readonly`. Tally never writes to your Drive.
 - **Local only**: the sheet is exported to `.xlsx` and parsed on your computer. No analytics. The only other server contacted is Yahoo Finance for market prices (ISINs and tickers only; can be turned off in the settings).
 - **Your secrets**: the client secret and the sign-in token are stored in the plugin's `data.json` inside your vault. **Do not commit or share that file.** If you sync your vault, exclude `.obsidian/plugins/tally/data.json`.
+- Imported Trade Republic transactions are kept in `trades.json` (dates, ISINs, shares, amounts; no names or IBANs) and Yahoo prices in `prices.json`, both in the plugin folder.
 - A copy of the downloaded sheet is kept as `cache.xlsx` in the plugin folder, so the dashboard opens instantly and works offline. It contains your financial data: treat it like the rest of your vault.
 
 ## Troubleshooting
