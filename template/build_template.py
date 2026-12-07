@@ -40,7 +40,7 @@ def build(demo, path):
      (f'2. {YEAR} Expenses: type month, day, expense name and amount. Primary and Secondary appear by themselves. Type over them to override.', None),
      (f'   {YEAR} Category: monthly totals per primary and secondary category, built automatically (needs no typing).', None),
      ('3. Overview: once a month, type the balance of each account. Keep the row named "Total" (it adds up your liquidity).', None),
-     ('4. Investing Trades: one row per purchase (date, asset, ticker, amount, fee).', None),
+     ('4. Investing Trades: one row per transaction: buys, sales, dividends, interest, taxes. Trade Republic users can import the CSV export with the "Import Trade Republic CSV" command.', None),
      ('5. Income History and Scheduled Payments are optional.', None),
      ('', None),
      ('New year: rename the expenses tab (for example "2027 Expenses"). The year is read from the tab name.', NOTE),
@@ -175,21 +175,36 @@ def build(demo, path):
     i.cell(9, 1, 'Names starting with "Employee" count as employee income, "Freelance" as freelance income, "Unemployment" as unemployment benefit, anything else as Other.').font = NOTE
     i.column_dimensions['A'].width = 30
 
-    # ---- Investing trades: one row per purchase
+    # ---- Investing trades: one row per transaction (purchases, sales, dividends, interest, taxes)
     v = wb.create_sheet('Investing Trades')
-    v['A1'] = 'INVESTING - PURCHASES'; v['A1'].font = HEAD
-    hdr(v, 2, ['Month', 'Date', 'Asset', 'Ticker', 'Amount (€)', 'Fee'])
+    v['A1'] = 'INVESTING - TRANSACTIONS (Type: Buy, Sell, Dividend, Interest, Tax, Split, Transfer in; blank = Buy)'; v['A1'].font = HEAD
+    hdr(v, 2, ['Month', 'Date', 'Asset', 'Ticker', 'Amount (€)', 'Fee', 'Type', 'Shares', 'Price', 'ISIN', 'Tax', 'ID'])
     if demo:
-        assets = [('FTSE All-World UCITS ETF (Acc)', 'VWCE', 120), ('S&P 500 UCITS ETF (Acc)', 'VUAA', 80), ('Emerging Markets ETF (Acc)', 'EMIM', 40)]
-        k = 3
+        assets = [('FTSE All-World UCITS ETF (Acc)', 'VWCE', 'IE00BK5BQT80', 120, 118.0),
+                  ('S&P 500 UCITS ETF (Acc)', 'VUAA', 'IE00BFMXXD54', 80, 101.0),
+                  ('Emerging Markets ETF (Acc)', 'EMIM', 'IE00BKM4GZ66', 40, 31.0)]
+        rows = []
         for m in range(1, 11):
-            for name, tk, base in assets:
+            for name, tk, isin, base, p0 in assets:
                 if tk == 'EMIM' and m % 2: continue
-                d0 = dt.date(YEAR, m, rnd.randint(2, 6))
-                v.cell(k, 1, dt.date(YEAR, m, 1)); v.cell(k, 2, d0); v.cell(k, 3, name); v.cell(k, 4, tk)
-                v.cell(k, 5, round(base * rnd.uniform(0.8, 1.3), 2)); v.cell(k, 6, 1)
-                v.cell(k, 1).number_format = 'yyyy-mm'; v.cell(k, 2).number_format = 'yyyy-mm-dd'; k += 1
-    for col, w in zip('ABCDEF', (10, 12, 34, 9, 12, 6)): v.column_dimensions[col].width = w
+                price = round(p0 * (1 + 0.012 * m + rnd.uniform(-0.03, 0.03)), 2)
+                amt = round(base * rnd.uniform(0.8, 1.3), 2)
+                rows.append((dt.date(YEAR, m, rnd.randint(2, 6)), name, tk, amt, 1, 'Buy', round(amt / price, 6), price, isin, None))
+            rows.append((dt.date(YEAR, m, 1), None, None, round(rnd.uniform(3, 9), 2), None, 'Interest', None, None, None, None))
+            if m in (3, 6, 9): rows.append((dt.date(YEAR, m, 20), None, None, round(rnd.uniform(0.5, 2), 2), None, 'Tax', None, None, None, None))
+        # one partial sale, so the realised gain shows
+        rows.append((dt.date(YEAR, 7, 15), 'Emerging Markets ETF (Acc)', 'EMIM', 70.4, 1, 'Sell', 2, 35.2, 'IE00BKM4GZ66', 0.9))
+        rows.sort(key=lambda r: r[0])
+        for k, (d0, name, tk, amt, fee, typ, sh, pr, isin, tax) in enumerate(rows, 3):
+            v.cell(k, 1, dt.date(d0.year, d0.month, 1)); v.cell(k, 2, d0)
+            if name: v.cell(k, 3, name); v.cell(k, 4, tk); v.cell(k, 10, isin)
+            v.cell(k, 5, amt)
+            if fee: v.cell(k, 6, fee)
+            v.cell(k, 7, typ)
+            if sh is not None: v.cell(k, 8, sh); v.cell(k, 9, pr)
+            if tax: v.cell(k, 11, tax)
+            v.cell(k, 1).number_format = 'yyyy-mm'; v.cell(k, 2).number_format = 'yyyy-mm-dd'
+    for col, w in zip('ABCDEFGHIJKL', (10, 12, 34, 9, 12, 6, 10, 11, 9, 15, 7, 38)): v.column_dimensions[col].width = w
 
     # ---- Scheduled payments
     p = wb.create_sheet('Scheduled Payments')

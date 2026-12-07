@@ -1,4 +1,5 @@
 import type { Data } from './parser';
+import { portfolio, instrumentKeys, typeWord, type Holding, type Tx } from './invest';
 import type { T } from './i18n';
 import { DEFAULT_PREFS, applyLook, openPrefsDialog, type Prefs } from './prefs';
 
@@ -22,6 +23,7 @@ export interface DashCtx {
   prefs?: { get: () => Prefs; set: (p: Partial<Prefs>) => void; reset: () => void; onChange: (fn: () => void) => () => void };
   lang?: 'it' | 'en';
   tab?: string;
+  importTR?: () => void;
 }
 
 const TABS = ['overview', 'spending', 'income', 'wealth', 'invest', 'home', 'payments'] as const;
@@ -71,6 +73,7 @@ export function mountDashboard(root: HTMLElement, ctx: DashCtx): () => void {
   const lastTab = (() => { try { return window.localStorage.getItem('tally-tab') || ''; } catch { return ''; } })();
   const startTab = (() => { const c = ctx.tab && P.tabs.includes(ctx.tab) ? ctx.tab : P.defaultTab === 'last' ? lastTab : P.defaultTab; return P.tabs.includes(c) ? c : P.tabs[0]; })();
   const S: any = { tab: startTab, from: 1, to: 12, autoTo: true, oneOff: P.oneOffDefault, extra: false, amex: false, sel: null, q: '', sort: 'amt', shown: P.pageSize, table: P.defView === 't', cg: [] as string[], sub: '', wpos: [] as string[], ivH: [] as string[], min: '', max: '', ig: [] as string[], iy0: null, iy1: null, wsec: [] as string[], wz: P.zeroDefault, wcmp: P.cmpDefault, pInit: false, fOpen: false, mOpen: false, hide: P.hideDefault || (() => { try { return window.localStorage.getItem('tally-hide') === '1'; } catch { return false; } })(), ivA: '', ivB: '' };
+  S.ivT = [] as string[]; S.ivC = false; S.ivN = 50;
   const [ooP, ooS] = ctx.oneOff.split('/');
   const isOne = (e: any) => !!ooP && e.p === ooP && (!ooS || e.s === ooS);
   const P2G: Record<string, string> = {}; GROUPS.forEach(g => g.prim.forEach(p => P2G[p] = g.id));
@@ -111,7 +114,7 @@ export function mountDashboard(root: HTMLElement, ctx: DashCtx): () => void {
       case 'overview': case 'home': return per;
       case 'wealth': return per || S.wsec.length > 0 || S.wpos.length > 0 || S.wz;
       case 'income': return S.ig.length > 0 || S.iy0 != null || S.iy1 != null;
-      case 'invest': return !!(S.ivH.length || S.ivA || S.ivB);
+      case 'invest': return !!(S.ivH.length || S.ivT.length || S.ivA || S.ivB);
     }
     return false;
   };
@@ -120,7 +123,7 @@ export function mountDashboard(root: HTMLElement, ctx: DashCtx): () => void {
     if (S.tab === 'spending') { S.cg = []; S.sub = ''; S.min = ''; S.max = ''; S.extra = false; S.amex = false; S.q = ''; }
     if (S.tab === 'wealth') { S.wsec = []; S.wpos = []; S.wz = false; }
     if (S.tab === 'income') { S.ig = []; S.iy0 = null; S.iy1 = null; }
-    if (S.tab === 'invest') { S.ivH = []; S.ivA = ''; S.ivB = ''; }
+    if (S.tab === 'invest') { S.ivH = []; S.ivT = []; S.ivA = ''; S.ivB = ''; S.ivN = 50; }
   };
   const incYears = () => { const ys: number[] = []; Object.values(D.income).forEach(o => Object.keys(o).forEach(k => ys.push(+k.slice(0, 4)))); const a = Math.min(...ys, YEAR), r: number[] = []; for (let y = a; y <= YEAR; y++) r.push(y); return r; };
   const planOv = (): { start?: number; items?: Record<string, number> } => (ctx.plan?.get() || {});
@@ -381,24 +384,58 @@ export function mountDashboard(root: HTMLElement, ctx: DashCtx): () => void {
   }
 
   function tabInvest() {
-    const T = D.trades.filter(x => !S.ivH.includes(x[2]) && (!S.ivA || x[0] >= S.ivA) && (!S.ivB || x[0] <= S.ivB)).sort((a, b) => a[0] < b[0] ? -1 : 1);
-    const tot = sum(T.map(x => x[3])), fees = sum(T.map(x => x[4]));
-    const byT: Record<string, { v: number; n: number; l: string }> = {}; T.forEach(x => { byT[x[2]] = byT[x[2]] || { v: 0, n: 0, l: x[1] }; byT[x[2]].v += x[3]; byT[x[2]].n++; });
-    const items = Object.entries(byT).map(([k, o], i) => ({ l: k + ' · ' + o.l.replace(' USD (Acc)', ''), v: o.v, c: ['--s1', '--s2', '--s3'][i % 3] })).sort((a, b) => b.v - a.v);
-    let cum = 0; const pts = T.map(x => { cum += x[3]; return [x[0], cum] as [string, number]; });
+    const all = D.tx;
+    const until = S.ivB || '';
+    const PF = portfolio(all, until);
+    const keyOf = instrumentKeys(all);
+    const hLabel = (h: { ticker: string; asset: string; isin: string }) => (h.ticker ? h.ticker + ' · ' : '') + (h.asset || h.isin).replace(/ USD \(Acc\)$/, '');
+    const byKey: Record<string, string> = {}; PF.holdings.forEach(h => byKey[h.key] = hLabel(h));
+    const inRange = (x: Tx) => (!S.ivA || x.date >= S.ivA) && (!S.ivB || x.date <= S.ivB);
+    const isCashTx = (x: Tx) => !x.isin && !x.ticker && !x.asset;
+    const T = all.filter(x => inRange(x) && !S.ivH.includes(isCashTx(x) ? '_cash' : keyOf(x)) && !S.ivT.includes(x.type)).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+    const open = PF.holdings.filter(h => h.open && !S.ivH.includes(h.key)), closed = PF.holdings.filter(h => !h.open && !S.ivH.includes(h.key));
+    const sells = all.filter(x => x.type === 'sell' && (!until || x.date <= until)).length;
+    // net money in over time (purchases with fees minus sale proceeds), one point per day with a trade
+    const flow = all.filter(x => (x.type === 'buy' || x.type === 'sell') && inRange(x) && !S.ivH.includes(keyOf(x))).sort((a, b) => a.date < b.date ? -1 : 1);
+    const pts: [string, number][] = []; let cum = 0;
+    flow.forEach(x => { cum += x.type === 'buy' ? x.amount + x.fee : -(x.amount - x.fee); if (pts.length && pts[pts.length - 1][0] === x.date) pts[pts.length - 1][1] = cum; else pts.push([x.date, cum]); });
     const B = D.btc, loss = B.sold - B.spent, invNow = secLast('invest');
     const invS = sec('invest'); const invIdx = invS ? Math.max(0, ...invS.rows.map(r => lastIdx(OV[r] || []))) : LI;
-    const cc = T.length ? card('cum', { title: t('iv.cum'), cls: 'w7', sub: t('iv.cumSub', { n: T.length }),
-      draw: (b: HTMLElement) => lineChart(b, { labels: pts.map(p => dmy(p[0]).slice(0, 5)), height: 250, aria: t('iv.cum'), series: [{ label: t('iv.invested'), c: '--s1', values: pts.map(p => p[1]) }] }),
-      table: { head: [t('col.date'), t('col.running')], num: [1], rows: pts.map(p => [dmy(p[0]), eur2(p[1])]) } }) : '';
+    const nf = (x: number | null, d = 4) => x == null ? '–' : new Intl.NumberFormat(locale, { maximumFractionDigits: d }).format(x);
+    const lang = ctx.lang || (locale.startsWith('it') ? 'it' : 'en');
+    const cc = pts.length > 1 ? card('cum', { title: t('iv.netCum'), cls: 'w7', sub: t('iv.netCumSub'),
+      draw: (b: HTMLElement) => lineChart(b, { labels: pts.map(p => dmy(p[0]).slice(0, 5)), height: 250, aria: t('iv.netCum'), series: [{ label: t('iv.net'), c: '--s1', values: pts.map(p => p[1]) }] }),
+      table: { head: [t('col.date'), t('iv.net')], num: [1], rows: pts.map(p => [dmy(p[0]), eur2(p[1])]) } }) : '';
+    const items = open.map((h, i) => ({ l: hLabel(h), v: h.cost, c: ['--s1', '--s2', '--s3', '--s4', '--s5', '--s6', '--s7'][i % 7] }));
+    const posRow = (h: Holding) => [`${esc(hLabel(h))}${h.open ? '' : ` <span class="muted">(${esc(t('iv.closed'))})</span>`}`, esc(h.isin), nf(h.shares, 6), h.avg == null ? '–' : eur2(h.avg), eur2(h.cost),
+      h.realized ? sgn(h.realized) : '–', h.income ? eur2(h.income) : '–'];
+    const posRows = [...open, ...(S.ivC ? closed : [])].map(posRow);
+    posRows.push([`<b>${esc(t('col.total'))}</b>`, '', '', '', `<b>${eur2(PF.cost)}</b>`, `<b>${sgn(PF.realized)}</b>`, '']);
+    const types = ['buy', 'sell', 'div', 'int', 'tax', 'split', 'in'].filter(k => all.some(x => x.type === k));
+    const holdChips = PF.holdings.map(h => tg('ivH', h.key, hLabel(h), !S.ivH.includes(h.key))).join('') + (all.some(isCashTx) ? tg('ivH', '_cash', t('tx.cash'), !S.ivH.includes('_cash')) : '');
+    const shown = T.slice(0, S.ivN);
+    const ledger = tableHtml([t('col.date'), t('col.type'), t('col.holding'), t('col.shares'), t('col.price'), t('col.amount'), t('col.fee'), t('col.tax')],
+      shown.map(x => [dmy(x.date), esc(typeWord(x.type, lang)), isCashTx(x) ? esc(t('tx.cash')) : esc(byKey[keyOf(x)] || hLabel(x)), nf(x.shares, 6), x.price == null ? '–' : eur2(x.price),
+        (x.type === 'sell' || x.type === 'div' || x.type === 'int' ? '+' : '') + eur2(x.amount), x.fee ? eur2(x.fee) : '–', x.tax ? eur2(x.tax) : '–']), [3, 4, 5, 6, 7]);
     return `<div class="kpis">
-      ${kpi(t('k.invested'), eur(tot), esc(t('k.buys', { n: T.length })))}
-      ${kpi(t('k.fees'), eur2(fees), esc(t('k.feeAvg', { a: eur2(T.length ? fees / T.length : 0) })))}
+      ${kpi(t('k.held'), eur(PF.cost), esc(t('k.heldSub', { n: PF.holdings.filter(h => h.open).length })))}
       ${sec('invest') ? kpi(t('k.value', { m: mLow(MFULL[Math.max(invIdx - 1, 0)]) }), eur(invNow), esc(t('k.valueSub'))) : ''}
+      ${kpi(t('k.realized'), sgn(PF.realized), esc(t('k.realizedSub', { n: sells })))}
+      ${kpi(t('k.income'), eur2(PF.income), esc(t('k.incomeSub')))}
+      ${kpi(t('k.costs'), eur2(PF.fees + PF.taxes), esc(t('k.costsSub', { a: eur2(PF.fees), b: eur2(PF.taxes) })))}
       ${B.buys.length ? kpi(t('k.btc'), sgn(loss), esc(t('k.btcSub', { p: NUM1.format(B.spent ? loss / B.spent * 100 : 0), a: eur(B.spent) }))) : ''}
-    </div><div class="grid">${cc}
-      <div class="card w5"><h2>${esc(t('iv.byAsset'))}</h2><p class="sub">${esc(t('iv.byAssetSub'))}</p>${hbars(items)}</div>
-      <div class="card ${B.buys.length ? 'w7' : ''}"><h2>${esc(t('iv.buys'))}</h2><div class="ctl tgl">${[...new Set(D.trades.map(x => x[2]))].sort().map(x => tg('ivH', x, x, !S.ivH.includes(x))).join('')}<label>${esc(t('ctl.from'))} <input type="date" data-act="ivA" value="${esc(S.ivA)}"></label><label>${esc(t('ctl.to'))} <input type="date" data-act="ivB" value="${esc(S.ivB)}"></label></div><div class="tbl">${tableHtml([t('col.date'), t('col.asset'), t('col.ticker'), t('col.amount'), t('col.fee')], T.map(x => [dmy(x[0]), esc(x[1]), esc(x[2]), eur2(x[3]), eur2(x[4])]).concat([[`<b>${esc(t('col.total'))}</b>`, '', '', `<b>${eur2(tot)}</b>`, `<b>${eur2(fees)}</b>`]]), [3, 4])}</div></div>
+    </div><div class="grid">
+      <div class="card"><h2>${esc(t('iv.pos'))}</h2><p class="sub">${esc(t('iv.posSub'))}</p>
+        <div class="ctl tgl">${closed.length ? `<button class="chip" data-act="ivC" aria-pressed="${!!S.ivC}">${esc(t('iv.showClosed', { n: closed.length }))}</button>` : ''}${ctx.importTR ? `<button class="chip" data-act="ivImport">${esc(t('iv.import'))}</button>` : ''}</div>
+        <div class="tbl">${tableHtml([t('col.holding'), 'ISIN', t('col.shares'), t('col.avg'), t('col.cost'), t('col.realized'), t('col.income')], posRows, [2, 3, 4, 5, 6])}</div>
+        ${PF.qtyKnown ? '' : `<p class="note">${esc(t('iv.noQty'))}</p>`}</div>
+      ${cc}
+      ${items.length ? `<div class="card w5"><h2>${esc(t('iv.byHolding'))}</h2><p class="sub">${esc(t('iv.byHoldingSub'))}</p>${hbars(items)}</div>` : ''}
+      <div class="card"><h2>${esc(t('iv.ledger'))}</h2><p class="sub">${esc(t('iv.ledgerSub', { n: T.length }))}</p>
+        <div class="ctl tgl">${types.map(k => tg('ivT', k, t('tx.' + k), !S.ivT.includes(k))).join('')}<label>${esc(t('ctl.from'))} <input type="date" data-act="ivA" value="${esc(S.ivA)}"></label><label>${esc(t('ctl.to'))} <input type="date" data-act="ivB" value="${esc(S.ivB)}"></label></div>
+        <div class="ctl tgl">${holdChips}</div>
+        <div class="tbl">${ledger}</div>
+        ${T.length > shown.length ? `<div class="ctl"><button class="chip" data-act="ivMore">${esc(t('sp.more', { n: Math.min(50, T.length - shown.length) }))}</button></div>` : ''}</div>
       ${B.buys.length ? `<div class="card w5"><h2>${esc(t('iv.btc'))}</h2><p class="sub amt">${esc(t('iv.btcSub', { n: B.buys.length, d: B.sellDate ? dmy(B.sellDate) : '–', p: eur(B.sellPrice) }))}</p>
         <div class="tbl">${tableHtml([t('col.item'), t('col.amount')], [[t('iv.spent'), eur2(B.spent)], [t('iv.received'), eur2(B.sold)], [`<b>${esc(t('iv.result'))}</b>`, `<b>${sgn(loss)}</b>`]], [1])}</div>
         <p class="note">${esc(t('iv.btcNote', { a: eur(Math.min(...B.buys.map(b => b[1]))), b: eur(Math.max(...B.buys.map(b => b[1]))), c: eur(B.spent) }))}</p></div>` : ''}</div>`;
@@ -578,6 +615,10 @@ export function mountDashboard(root: HTMLElement, ctx: DashCtx): () => void {
     else if (a === 'extra') { S.extra = !S.extra; S.shown = P.pageSize; render(); }
     else if (a === 'amex') { S.amex = !S.amex; S.shown = P.pageSize; render(); }
     else if (a === 'cg') { const k = b.dataset.k!; S.cg = S.cg.includes(k) ? S.cg.filter((x: string) => x !== k) : [...S.cg, k]; S.sub = ''; S.sel = null; S.shown = P.pageSize; render(); }
+    else if (a === 'ivT') { const k = b.dataset.k!; S.ivT = S.ivT.includes(k) ? S.ivT.filter((x: string) => x !== k) : [...S.ivT, k]; S.ivN = 50; render(); }
+    else if (a === 'ivC') { S.ivC = !S.ivC; render(); }
+    else if (a === 'ivMore') { S.ivN += 50; render(); }
+    else if (a === 'ivImport') ctx.importTR?.();
     else if (a === 'ivH') { const k = b.dataset.k!; S.ivH = S.ivH.includes(k) ? S.ivH.filter((x: string) => x !== k) : [...S.ivH, k]; render(); }
     else if (a === 'ig') { const k = b.dataset.k!; S.ig = S.ig.includes(k) ? S.ig.filter((x: string) => x !== k) : [...S.ig, k]; render(); }
     else if (a === 'wz') { S.wz = !S.wz; render(); }

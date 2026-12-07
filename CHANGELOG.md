@@ -1,5 +1,12 @@
 # Changelog
 
+### 0.10.0
+- Investing: the Investing Trades tab is now a full ledger. New optional columns Type (Buy, Sell, Dividend, Interest, Tax, Split, Transfer in; blank = Buy), Shares, Price, ISIN, Tax and ID. Sheets from 0.9.x keep working.
+- Holdings table: shares held, average cost (weighted average, fees included), cost, realised gains and dividends per holding; closed positions on request.
+- New KPIs: invested now, realised gains, interest and dividends, fees and taxes. "Net invested over time" replaces the purchases-only chart.
+- Transactions table with filters by type, holding and date.
+- Import from Trade Republic: command and button that read the CSV export on the device, skip what the sheet already has (by transaction ID, or date and amount for older rows) and copy the new rows for pasting into the sheet. Transfers, top-ups and migrations are left out; names and IBANs in the export are never kept.
+
 ### 0.9.10
 - Spreadsheet templates (empty and demo) with an editable Categories tab that fills Primary and Secondary, an Investing tab and English labels; rewritten README.
 - The year is now read from the "<year> Expenses" tab name when there is no Daily Spending tab.

@@ -5,6 +5,7 @@ import { parseWorkbook, SheetError } from './parser';
 import { mountDashboard, DashCtx, DashState } from './dashboard';
 import { makeT, Lang } from './i18n';
 import { GoogleError, connect, extractFileId, fetchSheet } from './google';
+import { ImportModal, pickCsv } from './importer';
 
 const VIEW_TYPE = 'tally-dashboard';
 const EXT = /^(xlsx|xls|xlsm)$/i;
@@ -201,8 +202,15 @@ export default class TallyPlugin extends Plugin {
         onChange: (fn: () => void) => { this.prefListeners.add(fn); return () => { this.prefListeners.delete(fn); }; }
       },
       lang: this.lang(), debug: (s: string) => { if (Platform.isMobile) void this.dbg(s); },
-      tab
+      tab,
+      importTR: () => this.importTR()
     };
+  }
+
+  importTR() {
+    const t = this.t(), data = this.store.state.data;
+    if (!data) { new Notice(t('imp.noData')); this.store.ensure(); return; }
+    pickCsv((text, name) => new ImportModal(this.app, t, this.lang(), data.tx, text, name).open());
   }
 
   async onload() {
@@ -234,6 +242,7 @@ export default class TallyPlugin extends Plugin {
     this.addCommand({ id: 'open-dashboard', name: t('cmd.open'), callback: () => { void this.activateView(); } });
     this.addCommand({ id: 'create-note', name: t('cmd.note'), callback: () => { void this.createNote(); } });
     this.addCommand({ id: 'reload', name: t('cmd.reload'), callback: () => { void this.store.load(); } });
+    this.addCommand({ id: 'import-trade-republic', name: t('cmd.import'), callback: () => this.importTR() });
 
     mark('code-block');
     this.registerMarkdownCodeBlockProcessor('tally', (src, el, ctx) => {
